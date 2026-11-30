@@ -1,0 +1,14 @@
+# Serveur du village commun : npx wrangler deploy (depuis ce dossier).
+# La clé Groq unique se met en secret : npx wrangler secret put GROQ_KEY (ou tableau de bord Cloudflare > Workers > palestine-village > Paramètres > Variables et secrets).
+name = "palestine-village"
+main = "village.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "VILLAGE"
+class_name = "Village"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Village"]

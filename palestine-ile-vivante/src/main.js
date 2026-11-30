@@ -11,6 +11,7 @@ import { Interface } from './ui/panel.js';
 import { Penseur } from './sim/penseur.js';
 import { PenseurClaude } from './sim/penseur-claude.js';
 import { PenseurGroq } from './sim/penseur-groq.js';
+import { Lien } from './partage.js';
 import { nomComplet, libelleMetier } from './sim/villager.js';
 import { PLAZA } from './world/layout.js';
 import { heightAt } from './world/heightmap.js';
@@ -30,8 +31,19 @@ function ecrireStockage(cle, val) {
 await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
 
 // ---------- Simulation ----------
-let sim;
-const aCharger = lireStockage(CLE_A_CHARGER);
+// Sur claude.ai (téléphone compris), les habitants pensent avec Claude, sur le compte du joueur ;
+// en ligne (Cloudflare), un seul village commun vit sur le serveur (serveur/village.js) : tout le monde voit le même et gouverne ensemble ;
+// ailleurs, avec le serveur local (Ollama…).
+const surClaude = typeof window.claude?.use === 'function';
+const configServeur = surClaude ? null : await fetch('api/config').then((r) => r.json()).catch(() => null);
+const partage = configServeur?.mode === 'partage';
+let sim, lien = null;
+if (partage) {
+  lien = new Lien();
+  try { sim = Simulation.charger(await lien.premier); lien.attacher(sim); }
+  catch (e) { document.getElementById('chargement').textContent = 'Le village commun est injoignable pour le moment. Réessayez dans un instant.'; throw e; }
+}
+const aCharger = partage ? null : lireStockage(CLE_A_CHARGER);
 if (aCharger) {
   ecrireStockage(CLE_A_CHARGER, null);
   try { sim = Simulation.charger(lireStockage(CLE_SAUVEGARDE)); } catch (e) { console.warn('Sauvegarde illisible', e); }
@@ -39,15 +51,16 @@ if (aCharger) {
 const params = new URLSearchParams(location.search);
 // reprise automatique de la dernière partie (sauf si une nouvelle île est demandée)
 let reprise = false;
-if (!sim && !params.has('graine') && lireStockage(CLE_AUTO)) {
+if (!sim && !partage && !params.has('graine') && lireStockage(CLE_AUTO)) {
   try { sim = Simulation.charger(lireStockage(CLE_AUTO)); reprise = true; } catch (e) { console.warn('Sauvegarde automatique illisible', e); }
 }
 if (!sim) sim = new Simulation({ seed: Number(params.get('graine')) || 2026 }).init();
-if (params.has('graine')) {
+if (!partage && params.has('graine')) {
   // l'adresse redevient normale : un rechargement reprendra cette nouvelle partie
   try { const u = new URL(location.href); u.searchParams.delete('graine'); history.replaceState(null, '', u); } catch { /* adresse figée */ }
 }
 function sauverAuto() {
+  if (partage) return;   // le village commun est gardé par le serveur
   if (!sim.habitants.some((v) => v.nbDecisions > 0)) return;
   ecrireStockage(CLE_AUTO, sim.serialiser());
 }
@@ -95,6 +108,7 @@ let vitesseAvantPause = 4;
 function changerVitesse(v) {
   if (v === 0 && vitesse !== 0) vitesseAvantPause = vitesse;
   vitesse = v;
+  if (partage) lien.changerVitesse(v);   // le temps est commun : tout le monde voit la même vitesse
 }
 
 // ---------- Sélection et caméra ----------
@@ -147,15 +161,16 @@ const ui = new Interface(sim, {
   },
 });
 // ---------- Pensée des habitants (modèle de langage) ----------
-// Sur claude.ai (téléphone compris), les habitants pensent avec Claude, sur le compte du joueur ;
-// ailleurs, avec le serveur local (Ollama…).
-// En ligne (Vercel), avec le modèle gratuit de Groq, en continu.
-const surClaude = typeof window.claude?.use === 'function';
-const configServeur = surClaude ? null : await fetch('api/config').then((r) => r.json()).catch(() => null);
+// En ligne avec une clé par joueur (ancien mode Vercel « groq ») : modèle gratuit de Groq, en continu.
 const surGroq = configServeur?.mode === 'groq';
 const SEUIL_ATTENTE = surClaude ? 5 : surGroq ? 10 : 12;
-const penseur = surClaude ? new PenseurClaude(sim) : surGroq ? new PenseurGroq(sim) : new Penseur(sim);
+const penseur = partage ? lien.penseur : surClaude ? new PenseurClaude(sim) : surGroq ? new PenseurGroq(sim) : new Penseur(sim);
 ui.penseur = penseur;
+ui.partage = partage;
+if (partage) {
+  lien.surRefus = (t) => ui.toast(t, 'mal');
+  ui.lien = lien;
+}
 penseur.verifier();
 
 window.__ile = { sim, ui, camera, controls, penseur, select: (id) => ui.actions.selectionner(id, true) };
@@ -217,10 +232,10 @@ window.addEventListener('resize', () => {
 const intro = document.getElementById('intro');
 document.getElementById('commencer').addEventListener('click', () => {
   intro.remove();
-  changerVitesse(4);
+  if (!partage) changerVitesse(4);   // village commun : l'intro n'arrête pas le temps des autres
 });
 if (reprise) ui.toast(`Partie reprise : ${sim.horodatage()}.`, 'bien');
-if (aCharger || reprise || params.has('direct')) { intro.remove(); changerVitesse(params.has('capture') ? 0 : 4); }
+if (aCharger || reprise || params.has('direct')) { intro.remove(); if (!partage) changerVitesse(params.has('capture') ? 0 : 4); }
 document.getElementById('chargement').classList.add('fini');
 
 // ---------- Boucle ----------
@@ -233,8 +248,10 @@ function boucle() {
   const dt = Math.min(0.1, horloge.getDelta());
   tAnim += dt;
   // le temps s'arrête tant que trop d'habitants n'ont pas fini de réfléchir
-  const enPause = vitesse > 0 && sim.nbAttente() > SEUIL_ATTENTE;
-  if (vitesse > 0 && !enPause) sim.update(dt * vitesse);
+  if (partage) vitesse = lien.vitesse;   // vitesse commune, décidée sur le serveur
+  const enPause = partage ? vitesse > 0 && lien.pause : vitesse > 0 && sim.nbAttente() > SEUIL_ATTENTE;
+  if (partage) lien.animer(dt);
+  else if (vitesse > 0 && !enPause) sim.update(dt * vitesse);
   sim.vitesseAffichage = enPause ? 0 : vitesse;
   penseur.tick();
 

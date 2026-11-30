@@ -121,6 +121,13 @@ export class Interface {
         cls = enPause ? 'attente' : '';
         html = `<span>${enPause ? 'Le temps attend : ' : ''}${n} habitant${n > 1 ? 's' : ''} doi${n > 1 ? 'vent' : 't'} décider.</span><button class="btn principal" data-reflechir type="button">Laisser réfléchir</button>${p.derniereErreur ? `<small>${esc(p.derniereErreur)}</small>` : ''}`;
       } else if (p.derniereErreur) html = esc(p.derniereErreur);
+    } else if (p?.mode === 'partage') {
+      const l = this.lien, qui = l ? `${l.presents} personne${l.presents > 1 ? 's' : ''} ici` : '';
+      if (l && !l.connecte) { cls = 'alerte'; html = 'Connexion au village commun perdue, reconnexion…'; }
+      else if (!p.pret) html = `Village commun · ${qui} · connexion à Groq…`;
+      else if (!p.disponible) { cls = 'alerte'; html = `<b>Les habitants ne peuvent pas penser.</b> ${esc(p.derniereErreur || 'Groq indisponible.')}`; }
+      else if (p.derniereErreur) html = esc(p.derniereErreur);
+      else if (enPause) html = `⏳ Les habitants réfléchissent (${s.nbAttente()} en attente)… · ${qui}`;
     } else if (p?.mode === 'groq') {
       if (!p.pret) html = 'Connexion à Groq…';
       else if (!p.disponible && !p.cle) {
@@ -243,12 +250,16 @@ export class Interface {
     } else out += `<p class="note">Aucun navire à quai.</p>`;
     if (p?.mode === 'groq') {
       out += `<h3>Pensée des habitants</h3><p class="note">${p.disponible ? `Groq, modèle ${esc(p.modele)} : ${p.stats.appels} appel(s), ${p.stats.ok} décisions reçues, ${p.stats.echecs} sans réponse, ${(p.stats.ms / 1000).toFixed(1)} s par groupe.` : 'Aucune clé Groq valide.'}</p>`;
+    } else if (p?.mode === 'partage') {
+      const l = this.lien;
+      out += `<h3>Village commun</h3><p class="note">Un seul village pour tout le monde : chacun voit le même et chacun peut gouverner. Le temps n'avance que lorsque quelqu'un regarde.${l ? ` En ce moment : ${l.presents} personne${l.presents > 1 ? 's' : ''}.` : ''}</p>`;
+      out += `<h3>Pensée des habitants</h3><p class="note">${p.disponible ? `Groq, modèle ${esc(p.modele)} (clé du site) : ${p.stats.appels} appel(s), ${p.stats.ok} décisions reçues, ${p.stats.echecs} sans réponse, ${((p.stats.ms || 0) / 1000).toFixed(1)} s par groupe.` : esc(p.derniereErreur || 'Groq pas encore prêt.')}</p>`;
     } else if (p?.mode === 'claude') {
       out += `<h3>Pensée des habitants</h3><p class="note">${p.disponible ? `Claude, sur votre compte : ${p.stats.appels} appel(s), ${p.stats.ok} décisions reçues, ${p.stats.echecs} sans réponse. Chaque toucher sur « Laisser réfléchir » fait penser jusqu'à 16 habitants, chacun d'après sa propre perception.` : esc(p.derniereErreur)}</p>`;
     } else if (p) {
       out += `<h3>Pensée des habitants</h3><p class="note">${p.disponible ? `Fournisseur : <b>${esc(p.fournisseur)}</b> (${esc(p.modele)}) · ${p.stats.ok} pensées reçues, ${p.stats.echecs} échecs · ${(p.stats.ms / 1000).toFixed(1)} s en moyenne · ${p.actifs} en cours.` : 'Aucun modèle connecté.'}</p>`;
     }
-    out += `<h3>Partie</h3><div class="boutons"><button class="btn" data-action="sauver">Sauvegarder</button><button class="btn" data-action="charger">Charger</button><button class="btn danger" data-action="recommencer">Nouvelle île</button></div>`;
+    if (!this.partage) out += `<h3>Partie</h3><div class="boutons"><button class="btn" data-action="sauver">Sauvegarder</button><button class="btn" data-action="charger">Charger</button><button class="btn danger" data-action="recommencer">Nouvelle île</button></div>`;
     return out;
   }
 
