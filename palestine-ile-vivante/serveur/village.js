@@ -6,6 +6,7 @@
 import { Simulation } from '../src/sim/simulation.js';
 import { promptLot, appliquerLot } from '../src/sim/penseur-claude.js';
 
+const CLE_ETAT = 'village-1';   // changer ce nom repart d'un village neuf
 const PAS_MS = 250, DIFFUSION_MS = 2500, SAUVEGARDE_MS = 30000, SEUIL_ATTENTE = 10;
 const VITESSES = [0, 1, 4, 15, 60];
 const TAILLE_GROUPE = 12, ECART_MIN_MS = 2500;
@@ -104,11 +105,11 @@ export class Village {
   }
   async charger() {
     if (this.sim) return;
-    const e = await this.ctx.storage.get('etat');
+    const e = await this.ctx.storage.get(CLE_ETAT);
     if (e) { try { this.sim = Simulation.charger(e.sim); this.vitesse = VITESSES.includes(e.vitesse) ? e.vitesse : 4; } catch (err) { console.log('état illisible', err); } }
     if (!this.sim) this.sim = new Simulation({ seed: 2026 }).init();
   }
-  async sauver() { if (this.sim) await this.ctx.storage.put('etat', { sim: this.sim.serialiser(), vitesse: this.vitesse }); this.derniereSauvegarde = Date.now(); }
+  async sauver() { if (this.sim) await this.ctx.storage.put(CLE_ETAT, { sim: this.sim.serialiser(), vitesse: this.vitesse }); this.derniereSauvegarde = Date.now(); }
   async fetch(req) {
     await this.charger();
     if (req.headers.get('Upgrade') !== 'websocket') return Response.json({ presents: this.socks.size, horodatage: this.sim.horodatage(), vitesse: this.vitesse, pensee: this.penseur.infos() }, { headers: { 'Cache-Control': 'no-store' } });
